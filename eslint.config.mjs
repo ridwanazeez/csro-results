@@ -11,9 +11,5 @@ export default [
   {
     files: ['src/**/*.{js,vue}'],
     languageOptions: { globals: globals.browser }
-  },
-  {
-    files: ['postcss.config.js', 'tailwind.config.js'],
-    languageOptions: { globals: globals.node, sourceType: 'commonjs' }
   }
 ]

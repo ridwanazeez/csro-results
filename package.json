@@ -1,34 +1,35 @@
 {
   "name": "csro-results",
-  "version": "2.1.4",
+  "version": "3.0.0",
   "private": true,
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
     "lint": "eslint . --fix",
-    "format": "prettier --write src/"
+    "format": "prettier --write src/",
+    "test": "node --test src/results.test.js"
   },
   "dependencies": {
-    "@tanstack/vue-table": "^9.2.8",
-    "@vueuse/core": "^15.0.0",
+    "@vueuse/core": "^15.1.0",
     "country-flag-icons": "^1.6.20",
-    "html2canvas-pro": "^2.5.2",
-    "vue": "^3.5.43"
+    "html2canvas-pro": "^2.7.0",
+    "vue": "^3.5.48"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@tailwindcss/forms": "^0.5.11",
-    "@tailwindcss/postcss": "^4.3.3",
-    "@vitejs/plugin-vue": "^6.0.10",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@vitejs/plugin-vue": "^6.1.2",
     "@vue/eslint-config-prettier": "^10.2.0",
-    "autoprefixer": "^10.6.1",
-    "eslint": "^10.15.0",
-    "eslint-plugin-vue": "^10.11.1",
-    "globals": "^17.14.0",
-    "postcss": "^8.5.33",
-    "prettier": "^3.9.10",
+    "autoprefixer": "^10.7.1",
+    "eslint": "^10.17.0",
+    "eslint-plugin-vue": "^10.14.0",
+    "globals": "^17.15.1",
+    "postcss": "^8.5.35",
+    "prettier": "^3.10.3",
     "tailwindcss": "^4.3.5",
-    "vite": "^8.4.4"
-  }
+    "vite": "^8.4.6"
+  },
+  "type": "module"
 }
