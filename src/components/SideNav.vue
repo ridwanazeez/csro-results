@@ -1,292 +1,144 @@
 <template>
-  <aside class="w-[300px] min-h-screen bg-gray-800 text-white p-4 overflow-y-auto flex flex-col">
-    <div class="flex-grow">
-      <div class="mb-4 rounded-md bg-gray-700 p-3">
-        <p class="text-xs text-gray-400">Event</p>
-        <p class="font-semibold break-words">{{ eventName }}</p>
-        <button
-          @click="$emit('switch-event')"
-          class="mt-1 text-sm text-blue-300 underline hover:text-white"
-        >
+  <div
+    class="flex flex-col bg-band text-on-band lg:sticky lg:top-0 lg:h-screen"
+    :class="{ 'max-lg:min-h-screen': open }"
+  >
+    <div class="flex items-center justify-between px-4 py-3 lg:px-6 lg:pt-5">
+      <img class="w-28" :src="logo" alt="CSRO, Caribbean Sim Racing Organisation" />
+      <button
+        class="btn border-on-band lg:hidden"
+        :aria-expanded="open"
+        aria-controls="menu"
+        @click="open = !open"
+      >
+        {{ open ? 'Close' : 'Menu' }}
+      </button>
+    </div>
+
+    <div id="menu" class="min-h-0 flex-1 flex-col lg:flex" :class="open ? 'flex' : 'hidden'">
+      <div class="px-6 pb-4">
+        <p class="font-bold wrap-break-word">{{ eventName }}</p>
+        <button class="min-h-11 underline hover:no-underline" @click="go('switch-event')">
           Switch event
         </button>
       </div>
 
-      <div class="mb-4">
-        <h1 class="text-2xl font-bold">Settings</h1>
-      </div>
+      <nav class="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2.5 pb-4">
+        <button
+          v-for="item in views"
+          :key="item.id"
+          class="flex min-h-11 shrink-0 items-center rounded-chip px-3.5 text-left font-semibold"
+          :class="currentView === item.id ? 'bg-flash text-on-flash' : 'hover:bg-on-band/15'"
+          :aria-current="currentView === item.id ? 'page' : undefined"
+          @click="go('view', item.id)"
+        >
+          {{ item.name }}
+        </button>
 
-      <!-- Action Buttons -->
-      <div v-if="currentView === 'table'" class="mb-6 space-y-2">
-        <button
-          @click="$emit('save-changes')"
-          class="w-full rounded-md bg-green-600 hover:bg-green-700 px-4 py-2 text-white font-medium text-sm"
-        >
-          💾 Save Changes
-        </button>
-        <button
-          @click="$emit('screenshot')"
-          class="w-full rounded-md bg-blue-600 hover:bg-blue-700 px-4 py-2 text-white font-medium text-sm"
-        >
-          📸 Save Screenshot
-        </button>
-      </div>
-      <div v-if="currentView === 'standings'" class="mb-6 space-y-2">
-        <button
-          @click="$emit('back-to-table')"
-          class="w-full rounded-md bg-gray-600 hover:bg-gray-700 px-4 py-2 text-white font-medium text-sm"
-        >
-          ← Back to Results
-        </button>
-        <button
-          @click="$emit('screenshot')"
-          class="w-full rounded-md bg-blue-600 hover:bg-blue-700 px-4 py-2 text-white font-medium text-sm"
-        >
-          📸 Save Screenshot
-        </button>
-      </div>
-
-      <nav>
-        <div class="mb-4">
-          <label for="seriesTitle" class="block text-sm font-medium leading-6 text-white"
-            >Series Title</label
+        <p v-if="!savedResults.length" class="px-3.5 pt-4 text-band-muted">
+          Saved results are listed here.
+        </p>
+        <template v-for="group in groups" :key="group.name">
+          <p v-if="group.name" class="px-3.5 pt-4 text-sm text-band-muted">{{ group.name }}</p>
+          <div
+            v-for="result in group.results"
+            :key="result.id"
+            class="flex shrink-0 items-center rounded-chip"
+            :class="
+              currentView === 'table' && result.id === currentResultId
+                ? 'bg-on-band/20'
+                : 'hover:bg-on-band/10'
+            "
           >
-          <textarea
-            id="seriesTitle"
-            v-model="seriesTitle"
-            @input="saveSettings"
-            name="seriesTitle"
-            class="block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-blue-600 sm:text-sm sm:leading-6"
-          ></textarea>
-        </div>
-        <div class="mb-4">
-          <label for="resultsTitle" class="block text-sm font-medium leading-6 text-white">{{
-            currentView === 'standings' ? 'Standings Title' : 'Results Title'
-          }}</label>
-          <input
-            id="resultsTitle"
-            v-model="pageTitle"
-            @input="saveSettings"
-            name="resultsTitle"
-            type="text"
-            placeholder="e.g. Race Results, Qualifying Results"
-            class="block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-blue-600 sm:text-sm sm:leading-6"
-          />
-        </div>
-        <div class="mb-4">
-          <label for="mainLogo" class="block text-sm font-medium leading-6 text-white">
-            Main Logo
-          </label>
-          <input
-            id="mainLogo"
-            name="mainLogo"
-            type="file"
-            accept="image/*"
-            class="sr-only"
-            @change="changeLogo($event, 'mainLogo')"
-          />
-          <label for="mainLogo" class="cursor-pointer">
-            <span class="bg-blue-500 text-white py-2 px-4 inline-block rounded-md"
-              >Upload Image</span
+            <button
+              class="min-h-11 min-w-0 flex-1 px-3.5 py-1 text-left wrap-break-word"
+              :aria-current="
+                currentView === 'table' && result.id === currentResultId ? 'true' : undefined
+              "
+              @click="go('load-result', result.id)"
             >
-          </label>
-          <button
-            v-if="mainLogo"
-            @click="((mainLogo = null), saveSettings())"
-            class="ml-2 text-sm text-gray-300 hover:text-white underline"
-          >
-            Reset
-          </button>
-        </div>
-        <div class="mb-4">
-          <label for="seriesLogo" class="block text-sm font-medium leading-6 text-white">
-            Series Logo
-          </label>
-          <input
-            id="seriesLogo"
-            name="seriesLogo"
-            type="file"
-            accept="image/*"
-            class="sr-only"
-            @change="changeLogo($event, 'seriesLogo')"
-          />
-          <label for="seriesLogo" class="cursor-pointer">
-            <span class="bg-blue-500 text-white py-2 px-4 inline-block rounded-md"
-              >Upload Image</span
+              {{ result.name }}
+            </button>
+            <button
+              class="size-11 shrink-0 rounded-chip text-xl text-band-muted hover:text-on-band"
+              :aria-label="`Delete ${result.name}`"
+              title="Delete result"
+              @click="$emit('delete-result', result.id)"
             >
-          </label>
-        </div>
-
-        <!-- Saved Results Section -->
-        <div class="mb-4 border-t border-gray-600 pt-4">
-          <h2 class="text-lg font-bold mb-2">Saved Results</h2>
-          <div v-if="savedResults.length === 0" class="text-sm text-gray-400">
-            No saved results yet
+              ×
+            </button>
           </div>
-          <div v-else class="space-y-2">
-            <div
-              v-for="result in savedResults"
-              :key="result.id"
-              class="bg-gray-700 p-2 rounded flex justify-between items-center"
-            >
-              <button
-                @click="$emit('load-result', result.id)"
-                class="text-sm text-left flex-1 hover:text-blue-400"
-              >
-                {{ result.name }}
-              </button>
-              <button
-                @click="$emit('delete-result', result.id)"
-                class="text-red-400 hover:text-red-300 ml-2"
-                title="Delete"
-              >
-                ×
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <!-- Action Buttons -->
-        <div class="mb-4 border-t border-gray-600 pt-4">
-          <button
-            v-if="savedResults.length > 0"
-            class="rounded-md bg-purple-600 hover:bg-purple-700 p-2 text-base text-white w-full mb-2"
-            @click="$emit('view-standings')"
-          >
-            📊 View Standings
-          </button>
-          <button
-            class="rounded-md bg-yellow-600 hover:bg-yellow-700 p-2 text-base text-white w-full mb-2"
-            @click="$emit('new-upload')"
-          >
-            Upload New JSON
-          </button>
-          <button
-            class="rounded-md bg-red-600 hover:bg-red-700 p-2 text-base text-white w-full"
-            @click="$emit('global-reset')"
-          >
-            🔥 GLOBAL RESET
-          </button>
-        </div>
+        </template>
       </nav>
-    </div>
 
-    <!-- Dark Mode Toggle -->
-    <div class="mt-auto pt-4 border-t border-gray-700 space-y-2">
-      <button
-        @click="toggleDark()"
-        class="w-full rounded-md bg-gray-700 hover:bg-gray-600 p-3 text-white font-medium text-sm flex items-center justify-center gap-2"
-      >
-        <span v-if="isDark">🌙 Dark Mode</span>
-        <span v-else>☀️ Light Mode</span>
-      </button>
-      <button
-        @click="$emit('lock')"
-        class="w-full rounded-md bg-gray-700 hover:bg-gray-600 p-3 text-white font-medium text-sm"
-        title="Forget the password on this device"
-      >
-        🔒 Lock
-      </button>
-    </div>
-
-    <!-- Footer -->
-    <div class="pt-4 border-t border-gray-700 text-center text-xs text-gray-400">
-      <p>
-        Built by
-        <a
-          href="https://ridwanazeez.com"
-          target="_blank"
-          class="text-blue-400 hover:text-blue-300 underline"
-          >Ridwan Azeez</a
+      <div class="flex flex-wrap gap-x-5 border-t border-on-band/30 px-6 py-3">
+        <button class="min-h-11 font-semibold hover:underline" @click="toggleDark()">
+          {{ isDark ? 'Light mode' : 'Dark mode' }}
+        </button>
+        <button
+          class="min-h-11 font-semibold hover:underline"
+          title="Forget the password on this device"
+          @click="$emit('lock')"
         >
-      </p>
+          Lock
+        </button>
+        <p class="w-full text-sm text-band-muted">
+          Version {{ version }}, built by
+          <a href="https://ridwanazeez.com" target="_blank" rel="noopener" class="underline"
+            >Ridwan Azeez</a
+          >
+        </p>
+      </div>
     </div>
-  </aside>
+  </div>
 </template>
 
 <script>
 import { useDark, useToggle } from '@vueuse/core'
+import { roundName } from '@/results'
+import { version } from '../../package.json'
 
 export default {
+  props: {
+    eventName: { type: String, default: '' },
+    savedResults: { type: Array, default: () => [] },
+    currentResultId: { type: String, default: null },
+    currentView: { type: String, default: 'table' }
+  },
+  emits: ['switch-event', 'view', 'load-result', 'delete-result', 'lock'],
   setup() {
     const isDark = useDark()
-    const toggleDark = useToggle(isDark)
-
-    return {
-      isDark,
-      toggleDark
-    }
-  },
-  props: {
-    eventName: {
-      type: String,
-      default: ''
-    },
-    savedResults: {
-      type: Array,
-      default: () => []
-    },
-    currentView: {
-      type: String,
-      default: 'table'
-    },
-    settings: {
-      type: Object,
-      default: () => ({})
-    }
+    return { isDark, toggleDark: useToggle(isDark) }
   },
   data() {
     return {
-      seriesTitle: this.settings.seriesTitle,
-      resultsTitle: this.settings.resultsTitle,
-      standingsTitle: this.settings.standingsTitle,
-      seriesLogo: this.settings.seriesLogo,
-      mainLogo: this.settings.mainLogo,
-      enablePoints: this.settings.enablePoints
+      open: false, // the menu on a phone
+      version,
+      logo: import.meta.env.BASE_URL + 'images/csro-logo.png',
+      views: [
+        { id: 'table', name: 'Results' },
+        { id: 'standings', name: 'Standings' },
+        { id: 'branding', name: 'Branding' }
+      ]
     }
   },
   computed: {
-    // Standings keeps its own title so race results don't overwrite it
-    pageTitle: {
-      get() {
-        return this.currentView === 'standings' ? this.standingsTitle : this.resultsTitle
-      },
-      set(value) {
-        this[this.currentView === 'standings' ? 'standingsTitle' : 'resultsTitle'] = value
+    // Qualifying and race of one round sit together
+    groups() {
+      const groups = new Map()
+      for (const result of this.savedResults) {
+        const name = roundName(result.data)
+        if (!groups.has(name)) groups.set(name, { name, results: [] })
+        groups.get(name).results.push(result)
       }
+      return [...groups.values()]
     }
   },
   methods: {
-    changeLogo(event, key) {
-      const file = event.target.files[0]
-
-      if (file) {
-        const reader = new FileReader()
-
-        reader.onload = (e) => {
-          this[key] = e.target.result
-          this.saveSettings()
-        }
-
-        reader.readAsDataURL(file)
-      }
-    },
-    saveSettings() {
-      const settings = {
-        seriesTitle: this.seriesTitle,
-        resultsTitle: this.resultsTitle,
-        standingsTitle: this.standingsTitle,
-        seriesLogo: this.seriesLogo,
-        mainLogo: this.mainLogo,
-        enablePoints: this.enablePoints
-      }
-      this.$emit('settings', settings)
+    go(event, value) {
+      this.open = false
+      this.$emit(event, value)
     }
   }
 }
 </script>
-<style scoped>
-.flex-grow {
-  flex: 1 1 auto;
-}
-</style>

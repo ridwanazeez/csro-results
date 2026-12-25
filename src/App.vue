@@ -1,370 +1,349 @@
 <template>
-  <!-- Lock screen: nothing loads until the shared password is checked -->
-  <div
-    v-if="authState !== 'ready'"
-    class="flex min-h-screen items-center justify-center bg-gray-900 px-4 py-12 text-white"
+  <StartScreen v-if="authState === 'loading'" title="Loading results…" role="status" />
+
+  <StartScreen
+    v-else-if="authState === 'unconfigured'"
+    title="Database not connected"
+    subtitle="This copy of the app was built without its database address."
   >
-    <div class="w-full max-w-sm">
-      <img class="mx-auto w-48" :src="defaultLogo" alt="CSRO Logo" />
-      <h1 class="mt-6 text-center text-2xl font-bold">CSRO Results Generator</h1>
+    <p class="mt-4">
+      Set <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_KEY</code>, then build it again.
+      The README has the steps.
+    </p>
+  </StartScreen>
 
-      <p
-        v-if="authState === 'loading'"
-        class="mt-8 text-center text-sm text-gray-400"
-        role="status"
-      >
-        Loading results…
-      </p>
+  <StartScreen v-else-if="authState === 'offline'" title="Can't load results">
+    <p class="mt-2" role="alert">{{ authForm.error }}</p>
+    <p class="mt-2 text-muted">
+      If your connection is fine, the Supabase project may be paused. Its owner can resume it from
+      the Supabase dashboard.
+    </p>
+    <button class="btn mt-6 bg-accent text-on-accent" @click="init">Try again</button>
+  </StartScreen>
 
-      <div v-else-if="authState === 'unconfigured'" class="mt-8 rounded-md bg-gray-800 p-4 text-sm">
-        <p class="font-semibold">Database not connected</p>
-        <p class="mt-1 text-gray-300">
-          Set <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_KEY</code> in
-          <code>.env.local</code>, then restart the dev server. The README has the steps.
-        </p>
+  <!-- Nothing loads until the shared password is checked -->
+  <StartScreen
+    v-else-if="authState !== 'ready'"
+    :title="authState === 'setup' ? 'Set a password' : 'Enter the password'"
+    :subtitle="
+      authState === 'setup'
+        ? 'Admins use it to open the same results on any device. Anyone who has it can edit and delete everything, so make it long.'
+        : 'Results are shared by all CSRO admins.'
+    "
+  >
+    <form class="mt-7 space-y-5" @submit.prevent="submitAuth">
+      <div>
+        <label for="authPassword" class="font-medium">Password</label>
+        <input
+          id="authPassword"
+          v-model="authForm.password"
+          class="field mt-1.5"
+          type="password"
+          :autocomplete="authState === 'setup' ? 'new-password' : 'current-password'"
+          :aria-invalid="!!authForm.error"
+          aria-describedby="authError"
+          required
+          autofocus
+        />
       </div>
+      <div v-if="authState === 'setup'">
+        <label for="authConfirm" class="font-medium">Confirm password</label>
+        <input
+          id="authConfirm"
+          v-model="authForm.confirm"
+          class="field mt-1.5"
+          type="password"
+          autocomplete="new-password"
+          required
+        />
+      </div>
+      <p v-if="authForm.error" id="authError" class="text-danger" role="alert">
+        {{ authForm.error }}
+      </p>
+      <button
+        type="submit"
+        :disabled="authForm.busy"
+        class="btn w-full bg-accent text-on-accent disabled:cursor-wait"
+      >
+        {{ authForm.busy ? 'Checking…' : authState === 'setup' ? 'Set password' : 'Unlock' }}
+      </button>
+    </form>
+  </StartScreen>
 
-      <form v-else class="mt-8 space-y-4" @submit.prevent="submitAuth">
-        <div>
-          <h2 class="text-lg font-semibold">
-            {{ authState === 'setup' ? 'Set a password' : 'Enter password' }}
-          </h2>
-          <p class="mt-1 text-sm text-gray-400">
-            <template v-if="authState === 'setup'">
-              Admins use this password to open the same results on any device. Anyone who has it can
-              edit and delete everything, so make it long.
-            </template>
-            <template v-else
-              >Results are shared across devices. Enter the admin password to load them.</template
-            >
-          </p>
-        </div>
-        <div>
-          <label for="authPassword" class="block text-sm font-medium text-gray-300">Password</label>
-          <input
-            id="authPassword"
-            v-model="authForm.password"
-            type="password"
-            :autocomplete="authState === 'setup' ? 'new-password' : 'current-password'"
-            required
-            autofocus
-            class="mt-1 w-full rounded-md border-0 bg-gray-800 text-white ring-1 ring-inset ring-gray-600 focus:ring-2 focus:ring-blue-500"
-          />
-        </div>
-        <div v-if="authState === 'setup'">
-          <label for="authConfirm" class="block text-sm font-medium text-gray-300">
-            Confirm password
-          </label>
-          <input
-            id="authConfirm"
-            v-model="authForm.confirm"
-            type="password"
-            autocomplete="new-password"
-            required
-            class="mt-1 w-full rounded-md border-0 bg-gray-800 text-white ring-1 ring-inset ring-gray-600 focus:ring-2 focus:ring-blue-500"
-          />
-        </div>
-        <p v-if="authForm.error" class="text-sm text-red-400" role="alert">{{ authForm.error }}</p>
+  <!-- Every result belongs to one event -->
+  <StartScreen
+    v-else-if="!event"
+    title="Choose an event"
+    subtitle="Each event keeps its own results, standings and logos."
+  >
+    <ul v-if="events.length" class="mt-6 border-b border-rule">
+      <li v-for="item in events" :key="item.id" class="flex items-center border-t border-rule">
+        <button
+          class="flex min-h-14 min-w-0 flex-1 items-center justify-between gap-4 px-2 py-2 text-left hover:bg-raised disabled:cursor-wait"
+          :disabled="eventForm.busy"
+          @click="pickEvent(item.id)"
+        >
+          <span class="min-w-0 font-semibold wrap-break-word">{{ item.name }}</span>
+          <span class="shrink-0 text-muted">
+            {{ item.resultCount }} {{ item.resultCount === 1 ? 'result' : 'results' }}
+          </span>
+        </button>
+        <button
+          class="size-11 shrink-0 rounded-chip text-xl text-muted hover:bg-raised hover:text-danger"
+          title="Delete event"
+          :aria-label="`Delete ${item.name}`"
+          @click="deleteEvent(item)"
+        >
+          ×
+        </button>
+      </li>
+    </ul>
+    <p v-else class="mt-6 rounded-card bg-raised p-4">
+      No events yet. Create one to start saving results.
+    </p>
+
+    <form class="mt-8" @submit.prevent="createEvent">
+      <label for="eventName" class="font-medium">New event</label>
+      <div class="mt-1.5 flex flex-wrap gap-2">
+        <input
+          id="eventName"
+          v-model="eventForm.name"
+          class="field min-w-0 flex-1 basis-48"
+          type="text"
+          placeholder="GT3 Winter Cup 2026"
+          required
+        />
         <button
           type="submit"
-          :disabled="authForm.busy"
-          class="w-full rounded-md bg-blue-600 px-4 py-2 font-bold hover:bg-blue-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-gray-900 disabled:cursor-wait disabled:opacity-60"
+          class="btn bg-accent text-on-accent"
+          :disabled="eventForm.busy || !eventForm.name.trim()"
         >
-          {{ authForm.busy ? 'Checking…' : authState === 'setup' ? 'Set password' : 'Unlock' }}
+          Create event
         </button>
-      </form>
-    </div>
-  </div>
+      </div>
+      <p v-if="eventForm.error" class="mt-2 text-danger" role="alert">{{ eventForm.error }}</p>
+    </form>
 
-  <!-- Event picker: every result belongs to one event -->
-  <div
-    v-else-if="!event"
-    class="flex min-h-screen items-center justify-center bg-gray-900 px-4 py-12 text-white"
-  >
-    <div class="w-full max-w-md">
-      <img class="mx-auto w-48" :src="defaultLogo" alt="CSRO Logo" />
-      <h1 class="mt-6 text-center text-2xl font-bold">Choose an event</h1>
-      <p class="mt-1 text-center text-sm text-gray-400">
-        Each event keeps its own results, standings and logos.
-      </p>
-
-      <ul
-        v-if="events.length"
-        class="mt-8 divide-y divide-gray-700 overflow-hidden rounded-md bg-gray-800 ring-1 ring-gray-700"
-      >
-        <li v-for="item in events" :key="item.id" class="group flex items-center">
-          <button
-            @click="pickEvent(item.id)"
-            :disabled="eventForm.busy"
-            class="flex min-w-0 flex-1 items-baseline justify-between gap-4 px-4 py-3 text-left hover:bg-gray-700 focus:outline-none focus-visible:bg-gray-700 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 disabled:cursor-wait"
-          >
-            <span class="truncate font-medium">{{ item.name }}</span>
-            <span class="shrink-0 text-sm text-gray-400">
-              {{ item.resultCount }} {{ item.resultCount === 1 ? 'result' : 'results' }}
-            </span>
-          </button>
-          <button
-            @click="deleteEvent(item)"
-            title="Delete event"
-            :aria-label="`Delete ${item.name}`"
-            class="px-4 py-3 text-lg leading-none text-gray-500 opacity-0 hover:text-red-400 focus:opacity-100 focus:outline-none focus-visible:text-red-400 group-hover:opacity-100"
-          >
-            ×
-          </button>
-        </li>
-      </ul>
-      <p v-else class="mt-8 rounded-md bg-gray-800 p-4 text-sm text-gray-300">
-        No events yet. Create one to start saving results.
-      </p>
-
-      <form class="mt-6" @submit.prevent="createEvent">
-        <label for="eventName" class="block text-sm font-medium text-gray-300">New event</label>
-        <div class="mt-1 flex gap-2">
-          <input
-            id="eventName"
-            v-model="eventForm.name"
-            type="text"
-            placeholder="e.g. GT3 Winter Cup 2026"
-            required
-            class="min-w-0 flex-1 rounded-md border-0 bg-gray-800 text-white ring-1 ring-inset ring-gray-600 focus:ring-2 focus:ring-blue-500 placeholder:text-gray-500"
-          />
-          <button
-            type="submit"
-            :disabled="eventForm.busy || !eventForm.name.trim()"
-            class="shrink-0 rounded-md bg-blue-600 px-4 py-2 font-bold hover:bg-blue-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-gray-900 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            Create event
-          </button>
-        </div>
-        <p v-if="eventForm.error" class="mt-2 text-sm text-red-400" role="alert">
-          {{ eventForm.error }}
-        </p>
-      </form>
-
+    <div class="mt-10 flex flex-wrap justify-between gap-x-6">
+      <button class="min-h-11 underline hover:no-underline" @click="lock()">Lock</button>
       <button
-        @click="lock()"
-        class="mx-auto mt-10 block text-sm text-gray-400 underline hover:text-white"
+        v-if="events.length"
+        class="min-h-11 text-danger underline hover:no-underline"
+        @click="globalReset"
       >
-        Lock
+        Delete all events
       </button>
     </div>
-  </div>
+  </StartScreen>
 
-  <div v-else class="flex dark:bg-gray-900 w-full min-h-screen">
+  <div
+    v-else
+    class="grid min-h-screen grid-rows-[auto_1fr] lg:grid-cols-[15rem_1fr] lg:grid-rows-1"
+  >
     <SideNav
-      :key="`${event.id}:${currentResultId}`"
       :event-name="event.name"
+      :saved-results="savedResults"
+      :current-result-id="currentResultId"
+      :current-view="currentView"
       @switch-event="switchEvent"
-      @settings="updateSettings"
+      @view="currentView = $event"
       @load-result="loadSavedResult"
       @delete-result="deleteSavedResult"
-      @view-standings="viewStandings"
-      @global-reset="globalReset"
-      @save-changes="handleSaveChanges"
-      @screenshot="handleScreenshot"
-      @back-to-table="backToTable"
-      @new-upload="newUpload"
       @lock="lock()"
-      :saved-results="savedResults"
-      :current-view="currentView"
-      :settings="settings"
-    ></SideNav>
-    <div class="mx-auto px-6 lg:px-8 max-w-[80%]">
-      <div class="mx-auto">
+    />
+
+    <main class="min-w-0">
+      <!-- Always here, so Upload results works from any view -->
+      <input
+        id="fileUpload"
+        ref="fileUpload"
+        type="file"
+        accept=".json,application/json"
+        class="sr-only"
+        tabindex="-1"
+        aria-label="Results file"
+        @change="handleFileUpload"
+      />
+
+      <template v-if="currentView === 'table'">
         <div
-          v-if="!currentData && currentView === 'table'"
-          class="flex min-h-screen flex-col justify-center py-12"
+          v-if="!currentData"
+          class="flex min-h-full flex-col items-start justify-center px-4 py-12 lg:px-16"
+          :class="{ 'bg-raised': droppingFile }"
+          @dragover.prevent="droppingFile = true"
+          @dragleave.self="droppingFile = false"
+          @drop.prevent="dropFile"
         >
-          <img class="mx-auto w-full max-w-sm" :src="defaultLogo" alt="CSRO Logo" />
-          <h1 class="mt-4 text-3xl text-center font-bold dark:text-white">
-            CSRO Results Generator
-          </h1>
-          <p class="text-center text-sm dark:text-white">
-            v{{ version }} | Last updated: 04/10/2026
+          <h1 class="type-display text-4xl lg:text-5xl">Upload a results file</h1>
+          <p class="mt-3 max-w-prose text-lg text-muted">
+            Use the JSON file that the Assetto Corsa server saves after qualifying or a race. You
+            can also drop it anywhere here.
           </p>
-          <p class="mt-6 text-center text-sm text-gray-600 dark:text-gray-300">
-            Upload an Assetto Corsa results file, or open a saved result from the sidebar.
-          </p>
-          <form class="my-4">
-            <div class="flex items-center">
-              <label
-                for="fileUpload"
-                class="relative cursor-pointer rounded-md font-bold text-white focus-within:outline-none focus-within:ring-2 focus-within:ring-blue-600 focus-within:ring-offset-2 hover:bg-blue-700 px-2 py-2 bg-blue-600 mx-auto"
-              >
-                <span>Upload JSON</span>
-                <input
-                  id="fileUpload"
-                  name="file-upload"
-                  type="file"
-                  accept=".json,application/json"
-                  class="sr-only"
-                  @change="handleFileUpload"
-                />
-              </label>
-            </div>
-          </form>
+          <button class="btn mt-6 bg-accent text-on-accent" @click="$refs.fileUpload.click()">
+            Choose file
+          </button>
         </div>
+
         <ResultsTable
-          v-if="currentData && currentView === 'table'"
-          ref="resultsTable"
-          :race-data="settings"
-          :result-data="currentData"
-          :current-result-id="currentResultId"
-          :key="resultsTableKey"
-          @save-result="saveResult"
-        ></ResultsTable>
-        <StandingsView
-          v-if="currentView === 'standings'"
-          ref="standingsView"
-          :key="resultsTableKey"
-          :saved-results="savedResults"
+          v-else
+          :key="resultKey"
           :settings="settings"
-          :initial-adjustments="pointAdjustments"
-          :initial-hidden="hiddenStandings"
-          @adjustments="saveAdjustments"
-          @hidden="saveHidden"
-        ></StandingsView>
-      </div>
-    </div>
+          :default-title="defaultTitle"
+          :date="resultDate"
+          :result-data="currentData"
+          @change="autoSave"
+          @toast="showToast"
+        >
+          <template #status>
+            <span v-if="!currentResultId">Not saved yet</span>
+            <span v-else-if="writes">Saving…</span>
+            <template v-else-if="failed[currentResultId]">
+              Changes not saved.
+              <button class="underline" @click="autoSave">Try again</button>
+            </template>
+            <span v-else>Saved</span>
+          </template>
+          <template #actions>
+            <button class="btn border-on-band" @click="$refs.fileUpload.click()">
+              Upload results
+            </button>
+            <button
+              class="btn"
+              :class="currentResultId ? 'border-on-band' : 'bg-flash text-on-flash'"
+              @click="openSaveDialog"
+            >
+              {{ currentResultId ? 'Rename' : 'Save result' }}
+            </button>
+            <button
+              class="btn"
+              :class="currentResultId ? 'bg-flash text-on-flash' : 'border-on-band'"
+              :disabled="capturing"
+              @click="saveImage('resultsTable')"
+            >
+              {{ capturing ? 'Saving image…' : 'Save image' }}
+            </button>
+          </template>
+        </ResultsTable>
+      </template>
 
-    <!-- Name & Save Result Modal (replaces native prompt, which browsers can block) -->
-    <div
-      v-if="saveModal.open"
-      class="fixed inset-0 bg-black/50 flex items-center justify-center z-50"
-      @click.self="cancelSaveResult"
-    >
-      <div class="bg-white dark:bg-gray-800 rounded-lg p-6 max-w-md w-full mx-4 shadow-xl">
-        <div class="flex justify-between items-center mb-4">
-          <h3 class="text-xl font-bold text-gray-900 dark:text-white">Save result</h3>
+      <StandingsView
+        v-else-if="currentView === 'standings'"
+        :saved-results="savedResults"
+        :settings="settings"
+        :adjustments="pointAdjustments"
+        :hidden="hiddenStandings"
+        @adjustments="saveAdjustments"
+        @hidden="saveHidden"
+      >
+        <template #actions>
           <button
-            @click="cancelSaveResult"
-            class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
-            aria-label="Close"
+            class="btn bg-flash text-on-flash"
+            :disabled="capturing"
+            @click="saveImage('standingsTable')"
           >
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M6 18L18 6M6 6l12 12"
-              />
-            </svg>
+            {{ capturing ? 'Saving image…' : 'Save image' }}
           </button>
-        </div>
-        <div>
-          <label
-            for="resultName"
-            class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1"
-          >
-            Result name
-          </label>
-          <input
-            id="resultName"
-            ref="saveNameInput"
-            v-model="saveModal.name"
-            type="text"
-            placeholder="e.g. Round #1 Race"
-            class="w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white shadow-sm focus:border-blue-500 focus:ring-blue-500"
-            @keydown.enter.prevent="confirmSaveResult"
-            @keydown.esc.prevent="cancelSaveResult"
-          />
-          <p v-if="saveModalDuplicate" class="mt-2 text-sm text-amber-600 dark:text-amber-400">
-            A result named “{{ saveModal.name.trim() }}” already exists — saving will overwrite it.
-          </p>
-        </div>
-        <div class="flex gap-3 mt-6">
-          <button
-            @click="cancelSaveResult"
-            class="flex-1 px-4 py-2 bg-gray-200 dark:bg-gray-700 text-gray-800 dark:text-gray-200 rounded-md hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors"
-          >
-            Cancel
-          </button>
-          <button
-            @click="confirmSaveResult"
-            :disabled="!saveModal.name.trim() || saveModal.busy"
-            class="flex-1 px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {{ saveModal.busy ? 'Saving…' : 'Save result' }}
-          </button>
-        </div>
-      </div>
-    </div>
+        </template>
+      </StandingsView>
+
+      <BrandingView
+        v-else
+        :settings="settings"
+        :default-title="defaultTitle"
+        :date="resultDate"
+        :result-name="currentResult?.name"
+        @settings="updateSettings"
+        @toast="showToast"
+      />
+    </main>
   </div>
 
-  <!-- Confirm Modal (replaces native confirm, which browsers can block) -->
-  <div
-    v-if="confirmDialog.open"
-    class="fixed inset-0 bg-black/50 flex items-center justify-center z-50"
-    @click.self="closeConfirmDialog"
+  <AppDialog
+    v-if="saveDialog"
+    :title="currentResultId ? 'Rename result' : 'Save result'"
+    @close="saveDialog = null"
   >
-    <div
-      ref="confirmCard"
-      tabindex="-1"
-      class="bg-white dark:bg-gray-800 rounded-lg p-6 max-w-md w-full mx-4 shadow-xl focus:outline-none"
-      @keydown.esc.prevent="closeConfirmDialog"
-    >
-      <div class="flex justify-between items-center mb-4">
-        <h3 class="text-xl font-bold text-gray-900 dark:text-white">{{ confirmDialog.title }}</h3>
+    <form @submit.prevent="confirmSave">
+      <label for="resultName" class="font-medium">Name</label>
+      <input
+        id="resultName"
+        v-model="saveDialog.name"
+        class="field mt-1.5"
+        type="text"
+        autofocus
+        required
+        @focus="$event.target.select()"
+      />
+      <p v-if="duplicate" class="mt-2 text-warning">
+        <template v-if="currentResultId">
+          Another result is already called “{{ duplicate.name }}”.
+        </template>
+        <template v-else>
+          “{{ duplicate.name }}” already exists. Saving replaces it with this result.
+        </template>
+      </p>
+      <p v-if="saveDialog.error" class="mt-2 text-danger" role="alert">{{ saveDialog.error }}</p>
+      <div class="mt-6 flex justify-end gap-2">
+        <button type="button" class="btn border-muted" @click="saveDialog = null">Cancel</button>
         <button
-          @click="closeConfirmDialog"
-          class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
-          aria-label="Close"
+          type="submit"
+          class="btn bg-accent text-on-accent"
+          :disabled="!saveDialog.name.trim() || saveDialog.busy || !!(duplicate && currentResultId)"
         >
-          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M6 18L18 6M6 6l12 12"
-            />
-          </svg>
+          {{
+            saveDialog.busy
+              ? 'Saving…'
+              : currentResultId
+                ? 'Rename'
+                : duplicate
+                  ? 'Replace result'
+                  : 'Save result'
+          }}
         </button>
       </div>
-      <p class="text-sm text-gray-600 dark:text-gray-300">{{ confirmDialog.message }}</p>
-      <div class="flex gap-3 mt-6">
-        <button
-          @click="closeConfirmDialog"
-          class="flex-1 px-4 py-2 bg-gray-200 dark:bg-gray-700 text-gray-800 dark:text-gray-200 rounded-md hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors"
-        >
-          Cancel
-        </button>
-        <button
-          @click="confirmDialogProceed"
-          :class="[
-            'flex-1 px-4 py-2 text-white rounded-md transition-colors',
-            confirmDialog.danger ? 'bg-red-600 hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700'
-          ]"
-        >
-          {{ confirmDialog.confirmLabel }}
-        </button>
-      </div>
-    </div>
-  </div>
+    </form>
+  </AppDialog>
 
-  <!-- Transient confirmation (replaces native alert) -->
+  <AppDialog v-if="confirmDialog" :title="confirmDialog.title" @close="confirmDialog = null">
+    <p>{{ confirmDialog.message }}</p>
+    <div class="mt-6 flex justify-end gap-2">
+      <button class="btn border-muted" @click="confirmDialog = null">Cancel</button>
+      <button class="btn bg-danger text-on-danger" @click="confirmProceed">
+        {{ confirmDialog.confirmLabel }}
+      </button>
+    </div>
+  </AppDialog>
+
   <div
     v-if="toast"
-    class="fixed bottom-6 right-6 z-50 rounded-md bg-gray-900 dark:bg-gray-700 text-white px-4 py-3 shadow-xl text-sm"
+    class="fixed inset-x-4 bottom-4 z-50 flex items-center justify-between gap-4 rounded-card border border-on-band/30 bg-band px-4 py-2 text-on-band shadow-xl sm:left-auto sm:max-w-md"
     role="status"
   >
-    {{ toast }}
+    <span class="py-1.5">{{ toast.message }}</span>
+    <button v-if="toast.action" class="min-h-9 font-bold text-flash underline" @click="runToast">
+      {{ toast.action.label }}
+    </button>
   </div>
 </template>
 
 <script>
-import { version } from '../package.json'
+import AppDialog from './components/AppDialog.vue'
+import BrandingView from './components/BrandingView.vue'
 import ResultsTable from './components/ResultsTable.vue'
 import SideNav from './components/SideNav.vue'
 import StandingsView from './components/StandingsView.vue'
-import { configured, EVENT_GONE, rpc, WRONG_PASSWORD } from './db.js'
+import StartScreen from './components/StartScreen.vue'
+import { configured, DUPLICATE_NAME, EVENT_GONE, rpc, WRONG_PASSWORD } from './db.js'
+import { sessionName } from './results.js'
+import { captureElement } from './screenshot.js'
+import { formatDate } from './time.js'
 
 const DEFAULT_SETTINGS = {
   seriesTitle: 'CSRO Championship',
   resultsTitle: '',
   standingsTitle: '',
   seriesLogo: null,
-  mainLogo: null,
-  enablePoints: false
+  mainLogo: null
 }
 
 // Keys from before data moved to Supabase; imported once, then removed
@@ -376,72 +355,79 @@ const LEGACY_KEYS = [
   'CSRO_HIDDEN_STANDINGS'
 ]
 
+const PASSWORD_CHANGED = 'The password has changed. Enter the new one.'
+
+const clone = (data) => JSON.parse(JSON.stringify(data))
+
 export default {
-  components: { ResultsTable, SideNav, StandingsView },
+  components: { AppDialog, BrandingView, ResultsTable, SideNav, StandingsView, StartScreen },
   data() {
     return {
-      // 'loading' | 'unconfigured' | 'setup' | 'locked' | 'ready'
+      // 'loading' | 'unconfigured' | 'offline' | 'setup' | 'locked' | 'ready'
       authState: 'loading',
       authForm: { password: '', confirm: '', error: '', busy: false },
       password: localStorage.getItem('CSRO_PASSWORD'),
-      defaultLogo: import.meta.env.BASE_URL + 'images/csro-logo.png',
       events: [],
       event: null, // { id, name } of the open event
       eventForm: { name: '', error: '', busy: false },
       currentData: null,
+      currentResultId: localStorage.getItem('CSRO_CURRENT_RESULT_ID'),
+      currentView: 'table', // 'table' | 'standings' | 'branding'
+      resultKey: 0, // bumped when currentData is swapped, to rebuild the table around it
       settings: { ...DEFAULT_SETTINGS },
-      settingsTimer: null,
+      settingsTimer: null, // set while typed settings wait to be written
       pointAdjustments: {},
       hiddenStandings: [],
-      resultsTableKey: 0,
-      version: version,
       savedResults: [],
-      currentResultId: localStorage.getItem('CSRO_CURRENT_RESULT_ID'),
-      currentView: 'table',
-      saveModal: { open: false, name: '', pending: null },
-      autoSaving: Promise.resolve(),
-      confirmDialog: {
-        open: false,
-        title: '',
-        message: '',
-        confirmLabel: 'Confirm',
-        danger: false,
-        onConfirm: null
-      },
-      toast: '',
-      toastTimer: null
+      queue: Promise.resolve(), // writes run one at a time, in order
+      writes: 0, // how many are waiting or running
+      failed: {}, // result id -> true when its last save failed
+      saveDialog: null, // { name, busy, error }
+      confirmDialog: null, // { title, message, confirmLabel, onConfirm }
+      toast: null, // { message, action }
+      toastTimer: null,
+      droppingFile: false,
+      capturing: false
     }
   },
   computed: {
-    saveModalDuplicate() {
-      const name = this.saveModal.name.trim()
-      if (!name) return false
-      return this.savedResults.some(
-        (r) => r.name === name && r.id !== (this.saveModal.pending && this.saveModal.pending.id)
-      )
+    currentResult() {
+      return this.savedResults.find((r) => r.id === this.currentResultId)
+    },
+    defaultTitle() {
+      return `${sessionName(this.currentData || {})} Results`
+    },
+    resultDate() {
+      return formatDate(this.currentData?.Date)
+    },
+    duplicate() {
+      const name = this.saveDialog?.name.trim()
+      return this.savedResults.find((r) => r.name === name && r.id !== this.currentResultId)
     }
   },
+  mounted() {
+    window.addEventListener('beforeunload', this.warnUnsaved)
+    this.init()
+  },
   methods: {
+    // --- Password -----------------------------------------------------------
     async init() {
       if (!configured) {
         this.authState = 'unconfigured'
         return
       }
+      this.authState = 'loading'
       try {
-        if (!(await rpc('csro_status'))) {
-          this.authState = 'setup'
-        } else if (this.password) {
-          await this.unlock(this.password)
-        } else {
-          this.authState = 'locked'
-        }
+        if (!(await rpc('csro_status'))) this.authState = 'setup'
+        else if (this.password) await this.unlock(this.password)
+        else this.authState = 'locked'
       } catch (error) {
         if (error.code === WRONG_PASSWORD) {
-          this.lock('The password has changed. Enter the new one.')
+          this.forget(PASSWORD_CHANGED)
         } else {
           // Keep the remembered password; this is probably just the network
-          this.authForm.error = `Couldn't reach the database: ${error.message}`
-          this.authState = 'locked'
+          this.authForm.error = error.message
+          this.authState = 'offline'
         }
       }
     },
@@ -460,7 +446,10 @@ export default {
       this.authForm.busy = true
       this.authForm.error = ''
       try {
-        if (this.authState === 'setup') await rpc('csro_setup', { p_password: password })
+        if (this.authState === 'setup') {
+          await rpc('csro_setup', { p_password: password })
+          this.authState = 'locked' // it's set now, even if the next step fails
+        }
         await this.unlock(password)
         this.authForm = { password: '', confirm: '', error: '', busy: false }
       } catch (error) {
@@ -477,21 +466,30 @@ export default {
         if (await this.importLegacyData()) this.events = await this.call('csro_load')
       } catch (error) {
         // Local copies are kept, so the import retries on the next unlock
-        this.showToast(`Couldn't move this browser's saved results: ${error.message}`, 8000)
+        this.showToast(`Couldn't move this browser's saved results. ${error.message}`)
       }
       // A reload goes back to the event this device had open
       const last = this.events.find((e) => e.id === localStorage.getItem('CSRO_EVENT_ID'))
       if (last) await this.openEvent(last.id).catch(() => {})
       this.authState = 'ready'
     },
-    lock(message = '') {
+    lock() {
+      this.leaveEvent(() => this.forget())
+    },
+    // Drops the password and everything on screen
+    forget(message = '') {
+      clearTimeout(this.settingsTimer)
+      this.settingsTimer = null
       this.password = null
       localStorage.removeItem('CSRO_PASSWORD')
-      this.currentData = null
+      this.newUpload()
       this.closeEvent()
+      this.confirmDialog = null
       this.authForm = { password: '', confirm: '', error: message, busy: false }
       this.authState = 'locked'
     },
+
+    // --- Events -------------------------------------------------------------
     async openEvent(id) {
       const event = await this.call('csro_load_event', { p_id: id })
       this.event = { id: event.id, name: event.name }
@@ -499,46 +497,66 @@ export default {
       this.pointAdjustments = event.pointAdjustments
       this.hiddenStandings = event.hiddenStandings
       this.savedResults = event.results
+      this.failed = {}
       localStorage.setItem('CSRO_EVENT_ID', id)
 
       // Reopen this device's last result if it's in this event. A result from
       // another event is closed; an unsaved upload stays so it can be saved here.
-      const last = this.savedResults.find((r) => r.id === this.currentResultId)
-      if (last) this.openResult(last)
+      if (this.currentResult) this.openResult(this.currentResult)
       else if (this.currentResultId) this.newUpload()
       this.currentView = 'table'
-      this.resultsTableKey += 1
     },
     closeEvent() {
-      this.cancelSaveResult() // the edited copy stays open as an unsaved upload
+      this.saveDialog = null
       this.event = null
       this.savedResults = []
+      this.failed = {}
       localStorage.removeItem('CSRO_EVENT_ID')
+    },
+    // Finishes pending writes first, so they can't land in the next event
+    async leaveEvent(next) {
+      this.flushSettings()
+      await this.queue
+      if (Object.keys(this.failed).length) {
+        this.confirm(
+          {
+            title: 'Leave without saving?',
+            message: "Some changes to this event's results couldn't be saved and will be lost.",
+            confirmLabel: 'Leave anyway'
+          },
+          next
+        )
+      } else {
+        next()
+      }
     },
     async pickEvent(id) {
       this.eventForm.busy = true
       try {
         await this.openEvent(id)
       } catch (error) {
-        this.showToast(`Couldn't open the event: ${error.message}`, 6000)
+        this.showToast(`Couldn't open the event. ${error.message}`)
       }
       this.eventForm.busy = false
     },
-    async switchEvent() {
+    switchEvent() {
+      this.leaveEvent(() => this.showEvents())
+    },
+    async showEvents() {
       // Show the right count at once; the refresh below catches other devices' changes
-      const open = this.events.find((e) => e.id === this.event.id)
+      const open = this.events.find((e) => e.id === this.event?.id)
       if (open) open.resultCount = this.savedResults.length
       this.closeEvent()
       try {
-        this.events = await this.call('csro_load') // result counts may have changed
+        this.events = await this.call('csro_load')
       } catch (error) {
-        this.showToast(`Couldn't refresh events: ${error.message}`, 6000)
+        this.showToast(`Couldn't refresh events. ${error.message}`)
       }
     },
     async createEvent() {
       const name = this.eventForm.name.trim()
-      if (!name) return
-      const id = Date.now().toString()
+      if (!name || this.eventForm.busy) return
+      const id = crypto.randomUUID()
       this.eventForm.busy = true
       this.eventForm.error = ''
       try {
@@ -552,44 +570,90 @@ export default {
       }
     },
     deleteEvent(item) {
-      this.requestConfirm(
+      const count = item.resultCount === 1 ? '1 result' : `${item.resultCount} results`
+      this.confirm(
         {
-          title: 'Delete event',
-          message: `Delete “${item.name}” and its ${item.resultCount} saved result(s) for everyone? This can't be undone.`,
-          confirmLabel: 'Delete event',
-          danger: true
+          title: 'Delete event?',
+          message: `This deletes “${item.name}” and its ${count} for everyone. It can't be undone.`,
+          confirmLabel: 'Delete event'
         },
         async () => {
           try {
             await this.call('csro_delete_event', { p_id: item.id })
             this.events = this.events.filter((e) => e.id !== item.id)
           } catch (error) {
-            this.showToast(`Couldn't delete the event: ${error.message}`, 6000)
+            this.showToast(`Couldn't delete the event. ${error.message}`)
           }
         }
       )
     },
-    // Writes one field of the open event (settings, pointAdjustments, hiddenStandings)
-    updateEvent(patch, what, id = this.event.id) {
-      return this.call('csro_update_event', { p_id: id, p_patch: patch }).catch((error) =>
-        this.showToast(`Couldn't save ${what}: ${error.message}`, 6000)
+    globalReset() {
+      this.confirm(
+        {
+          title: 'Delete all events?',
+          message:
+            "This deletes every event, with all its results, titles and logos, for everyone. The password stays the same. It can't be undone.",
+          confirmLabel: 'Delete everything'
+        },
+        async () => {
+          try {
+            await this.call('csro_reset')
+            this.events = []
+            this.newUpload()
+          } catch (error) {
+            this.showToast(`Couldn't delete the events. ${error.message}`)
+          }
+        }
       )
     },
-    // Every write goes through here so a password changed elsewhere locks the app
+
+    // --- Talking to the database ----------------------------------------------
+    // Every call after unlocking goes through here, so a password changed elsewhere
+    // locks the app
     async call(fn, args = {}) {
       try {
         return await rpc(fn, { p_password: this.password, ...args })
       } catch (error) {
-        if (error.code === WRONG_PASSWORD) this.lock('The password has changed. Enter the new one.')
+        if (error.code === WRONG_PASSWORD) this.forget(PASSWORD_CHANGED)
+        if (error.code === DUPLICATE_NAME) {
+          error.message = 'Another device just saved a result with that name. Reload to see it.'
+        }
         if (EVENT_GONE.includes(error.code)) {
           error.message = 'This event was deleted, maybe on another device.'
           // Leave it only if it's the event on screen, not a late write for an old one
           if (this.event && [args.p_id, args.p_event_id].includes(this.event.id)) {
             this.events = this.events.filter((e) => e.id !== this.event.id)
-            this.switchEvent()
+            this.showEvents()
+            this.showToast(error.message)
           }
         }
         throw error
+      }
+    },
+    // Runs a write after the ones before it, so an older copy can't land after a newer one
+    write(fn, args) {
+      this.writes += 1
+      const run = this.queue.then(() => this.call(fn, args)).finally(() => (this.writes -= 1))
+      this.queue = run.catch(() => {})
+      return run
+    },
+    // Writes one field of the open event (settings, pointAdjustments, hiddenStandings)
+    updateEvent(patch, what) {
+      const args = { p_id: this.event.id, p_patch: clone(patch) }
+      const save = () =>
+        this.write('csro_update_event', args).catch((error) => {
+          if (this.event?.id !== args.p_id) return
+          this.showToast(`Couldn't save ${what}. ${error.message}`, {
+            label: 'Try again',
+            run: save
+          })
+        })
+      return save()
+    },
+    warnUnsaved(event) {
+      const unsavedUpload = this.currentData && !this.currentResultId
+      if (this.writes || this.settingsTimer || unsavedUpload || Object.keys(this.failed).length) {
+        event.preventDefault()
       }
     },
     async importLegacyData() {
@@ -614,340 +678,312 @@ export default {
         const settings = read('CSRO_SETTINGS')
         const adjustments = read('CSRO_POINT_ADJUSTMENTS')
         const hidden = read('CSRO_HIDDEN_STANDINGS')
-        let name = settings?.seriesTitle?.trim() || 'Imported results'
-        if (this.events.some((e) => e.name === name)) name += ' (imported)'
-        const id = Date.now().toString()
+        const base = settings?.seriesTitle?.trim() || 'Imported results'
+        let name = base
+        for (let n = 2; this.events.some((e) => e.name === name); n++) name = `${base} (${n})`
+        const id = crypto.randomUUID()
 
         await this.call('csro_create_event', { p_id: id, p_name: name })
-        for (const r of results) {
-          await this.call('csro_save_result', {
-            p_event_id: id,
-            p_id: r.id,
-            p_name: r.name,
-            p_data: this.trimResultData(r.data)
-          })
+        try {
+          for (const r of results) {
+            await this.call('csro_save_result', {
+              p_event_id: id,
+              p_id: r.id,
+              p_name: r.name,
+              p_data: this.trimResultData(r.data)
+            })
+          }
+          const patch = {}
+          if (settings) patch.settings = settings
+          if (adjustments) patch.pointAdjustments = adjustments
+          if (hidden) patch.hiddenStandings = hidden
+          await this.call('csro_update_event', { p_id: id, p_patch: patch })
+        } catch (error) {
+          // Don't leave a half-filled event behind for the retry to trip over
+          await this.call('csro_delete_event', { p_id: id }).catch(() => {})
+          throw error
         }
-        const patch = {}
-        if (settings) patch.settings = settings
-        if (adjustments) patch.pointAdjustments = adjustments
-        if (hidden) patch.hiddenStandings = hidden
-        await this.call('csro_update_event', { p_id: id, p_patch: patch })
         localStorage.setItem('CSRO_EVENT_ID', id)
       }
       LEGACY_KEYS.forEach((key) => localStorage.removeItem(key))
-      if (draft) this.currentData = this.trimResultData(draft)
-      this.showToast("Moved this browser's saved results to the database", 5000)
+      if (draft?.Result) this.currentData = this.trimResultData(draft)
+      this.showToast("Moved this browser's saved results to the database")
       return true
     },
+
+    // --- Results ------------------------------------------------------------
     handleFileUpload(event) {
       const file = event.target.files[0]
-
-      if (file) {
-        const reader = new FileReader()
-
-        reader.onload = () => {
-          try {
-            // Strip the heavy fields the app never reads before anything is stored
-            this.currentData = this.trimResultData(JSON.parse(reader.result))
-            this.setCurrentResultId(null) // New upload, not saved yet
-            this.currentView = 'table'
-            this.resultsTableKey += 1
-          } catch (error) {
-            console.error('Error parsing JSON:', error)
-            this.showToast("That file isn't valid Assetto Corsa results JSON.", 5000)
-          }
-        }
-        reader.readAsText(file)
+      event.target.value = '' // so the same file can be picked again
+      if (file) this.readFile(file)
+    },
+    dropFile(event) {
+      this.droppingFile = false
+      const file = event.dataTransfer.files[0]
+      if (file) this.readFile(file)
+    },
+    async readFile(file) {
+      let data
+      try {
+        data = JSON.parse((await file.text()).replace(/^\uFEFF/, ''))
+      } catch {
+        this.showToast("That file isn't JSON. Pick the results file from the server.")
+        return
       }
+      if (!Array.isArray(data?.Result) || !data.Type) {
+        this.showToast("That file isn't an Assetto Corsa result.")
+        return
+      }
+      if (!data.Result.length) {
+        this.showToast('That session has no drivers in it.')
+        return
+      }
+      this.discardUpload(() => {
+        this.flushSettings()
+        // The last result's title would be wrong on this one
+        if (this.currentResultId) this.settings = { ...this.settings, resultsTitle: '' }
+        this.setCurrentResultId(null) // not saved yet
+        this.showData(this.trimResultData(data))
+      })
+    },
+    // Asks before an upload that was never saved is replaced
+    discardUpload(next) {
+      if (!this.currentData || this.currentResultId) {
+        next()
+        return
+      }
+      this.confirm(
+        {
+          title: 'Discard this result?',
+          message: "The result you uploaded hasn't been saved. Opening another one discards it.",
+          confirmLabel: 'Discard result'
+        },
+        next
+      )
+    },
+    showData(data) {
+      this.currentData = data
+      this.currentView = 'table'
+      this.resultKey += 1
     },
     setCurrentResultId(id) {
       this.currentResultId = id
       if (id) localStorage.setItem('CSRO_CURRENT_RESULT_ID', id)
       else localStorage.removeItem('CSRO_CURRENT_RESULT_ID')
     },
-    showToast(message, duration = 2500) {
-      this.toast = message
-      if (this.toastTimer) clearTimeout(this.toastTimer)
-      this.toastTimer = setTimeout(() => {
-        this.toast = ''
-      }, duration)
-    },
     trimResultData(data) {
       // Keep only the fields the app actually reads. The raw Assetto Corsa JSON
       // carries Events, Penalties, per-lap Conditions/Sectors, session config,
       // etc. — none of which are rendered.
       if (!data || typeof data !== 'object' || Array.isArray(data)) return data
-      const trimCar = (c) => ({
-        CarId: c.CarId,
-        Model: c.Model,
-        Driver: c.Driver
-          ? { Name: c.Driver.Name, Team: c.Driver.Team, Nation: c.Driver.Nation }
-          : c.Driver
-      })
-      const trimLap = (l) => ({
-        CarId: l.CarId,
-        DriverName: l.DriverName,
-        LapTime: l.LapTime
-      })
       return {
         Version: data.Version,
         Type: data.Type,
         Date: data.Date,
         TrackName: data.TrackName,
         EventName: data.EventName,
-        Cars: Array.isArray(data.Cars) ? data.Cars.map(trimCar) : data.Cars,
+        Cars: (data.Cars || []).map((c) => ({
+          CarId: c.CarId,
+          Model: c.Model,
+          Driver: { Name: c.Driver?.Name, Team: c.Driver?.Team, Nation: c.Driver?.Nation }
+        })),
         // Result rows are small and hold the user's inline edits (customPoints,
         // customBestLap, …) — preserve them untouched.
         Result: data.Result,
-        Laps: Array.isArray(data.Laps) ? data.Laps.map(trimLap) : data.Laps,
+        Laps: (data.Laps || []).map((l) => ({
+          CarId: l.CarId,
+          DriverName: l.DriverName,
+          LapTime: l.LapTime
+        })),
         // Titles shown when this result was saved (restored when it's opened)
         Titles: data.Titles
       }
     },
-    updateSettings(data) {
-      this.settings = data
-      this.resultsTableKey += 1
-      // Settings change per keystroke; write once typing pauses, to the event they were typed in
-      const id = this.event.id
-      clearTimeout(this.settingsTimer)
-      this.settingsTimer = setTimeout(() => {
-        this.updateEvent({ settings: data }, 'settings', id)
-        // Titles belong to the open result as well
-        const saved = this.savedResults.find((r) => r.id === this.currentResultId)
-        const titles = saved?.data.Titles || {}
-        if (
-          saved &&
-          this.event?.id === id &&
-          (titles.seriesTitle !== data.seriesTitle || titles.resultsTitle !== data.resultsTitle)
-        ) {
-          this.saveResult({ id: saved.id, data: this.currentData, auto: true })
-        }
-      }, 800)
-    },
-    saveAdjustments(adjustments) {
-      this.pointAdjustments = adjustments
-      this.updateEvent({ pointAdjustments: adjustments }, 'points')
-    },
-    saveHidden(hidden) {
-      this.hiddenStandings = hidden
-      this.updateEvent({ hiddenStandings: hidden }, 'removed rows')
-    },
-    saveResult(resultData) {
-      // Keep the edited copy as the working result even if the save is cancelled
-      this.currentData = resultData.data
-      const saved = this.savedResults.find((r) => r.id === resultData.id)
-
-      // Click-away edits save a saved result straight away. A new upload has no
-      // name yet, so its edits stay in the working copy until Save Changes.
-      if (resultData.auto) {
-        if (saved) {
-          // One at a time, so an older snapshot can't land after a newer one
-          this.autoSaving = this.autoSaving.then(() => this.storeResult(saved.name, resultData))
-        }
-        return
+    // Edits to a saved result are written straight away. A new upload has no name yet,
+    // so its edits stay on screen until Save result.
+    autoSave() {
+      if (this.currentResult) {
+        this.storeResult(this.currentResult.id, this.currentResult.name).catch(() => {})
       }
-
-      // Open the in-app naming modal. We deliberately avoid native prompt():
-      // browsers can block page dialogs ("prevent this page from creating
-      // additional dialogs"), which made saves vanish with no error.
-      // Re-saving keeps the result's name; only new uploads get the suggestion
-      this.saveModal = {
-        open: true,
-        name: saved ? saved.name : resultData.suggestedName || 'Result',
-        pending: resultData
-      }
-      this.$nextTick(() => {
-        const input = this.$refs.saveNameInput
-        if (input) {
-          input.focus()
-          input.select()
-        }
-      })
     },
-    cancelSaveResult() {
-      this.saveModal = { open: false, name: '', pending: null }
+    openSaveDialog() {
+      const suggested = [sessionName(this.currentData), this.resultDate].filter(Boolean).join(' - ')
+      this.saveDialog = { name: this.currentResult?.name || suggested, busy: false, error: '' }
     },
-    async confirmSaveResult() {
-      const resultName = this.saveModal.name.trim()
-      const resultData = this.saveModal.pending
+    async confirmSave() {
+      const dialog = this.saveDialog
+      const name = dialog.name.trim()
       // Enter or a second click while saving would store the upload twice
-      if (!resultName || !resultData || this.saveModal.busy) return
-
-      this.saveModal.busy = true
-      if (await this.storeResult(resultName, resultData)) this.cancelSaveResult()
-      else this.saveModal.busy = false
-    },
-    // Writes a result with the titles on screen. Returns whether it saved.
-    async storeResult(resultName, resultData) {
-      // Overwrite an existing result that shares this name
-      const existingByName = this.savedResults.find((r) => r.name === resultName)
-
-      let resultId = resultData.id
-      if (existingByName && existingByName.id !== resultData.id) {
-        resultId = existingByName.id
-      } else if (!resultId) {
-        resultId = Date.now().toString()
+      if (!name || dialog.busy || (this.duplicate && this.currentResultId)) return
+      dialog.busy = true
+      dialog.error = ''
+      const data = this.currentData
+      const id = this.currentResultId || this.duplicate?.id || crypto.randomUUID()
+      try {
+        await this.storeResult(id, name)
+        if (this.currentData === data) this.setCurrentResultId(id)
+        this.saveDialog = null
+        this.showToast(`Saved “${name}”`)
+      } catch (error) {
+        if (this.saveDialog) Object.assign(this.saveDialog, { busy: false, error: error.message })
       }
-
+    },
+    // Writes the result on screen. Everything it needs is copied now, before the write
+    // waits its turn: by then another result or event may be open.
+    async storeResult(id, name) {
+      const { seriesTitle, resultsTitle } = this.settings
+      const eventId = this.event.id
+      const existing = this.savedResults.find((r) => r.id === id)
       const result = {
-        id: resultId,
-        name: resultName,
-        // Snapshot, so later unsaved edits to the working copy don't leak into it
-        data: JSON.parse(
-          JSON.stringify({
-            ...this.trimResultData(resultData.data),
-            Titles: {
-              seriesTitle: this.settings.seriesTitle,
-              resultsTitle: this.settings.resultsTitle
-            }
-          })
-        ),
+        id,
+        name,
+        data: clone({
+          ...this.trimResultData(this.currentData),
+          Titles: { seriesTitle, resultsTitle }
+        }),
         timestamp: Date.now()
       }
+      const keep = () => {
+        const i = this.savedResults.findIndex((r) => r.id === id)
+        if (i === -1) this.savedResults.push(result)
+        else this.savedResults[i] = result
+      }
+      // An edit shows in the list and standings at once, and survives opening another
+      // result before the write finishes
+      const isEdit = existing && id === this.currentResultId && existing.name === name
+      if (isEdit) keep()
 
       try {
-        await this.call('csro_save_result', {
-          p_event_id: this.event.id,
-          p_id: result.id,
-          p_name: result.name,
+        await this.write('csro_save_result', {
+          p_event_id: eventId,
+          p_id: id,
+          p_name: name,
           p_data: result.data
         })
       } catch (error) {
-        this.showToast(`Couldn't save “${resultName}”: ${error.message}`, 6000)
-        return false
+        if (isEdit && this.event?.id === eventId) {
+          this.failed[id] = true
+          this.showToast(`Couldn't save “${name}”. ${error.message}`)
+        }
+        throw error
       }
-
-      const existingIndex = this.savedResults.findIndex((r) => r.id === result.id)
-      this.savedResults =
-        existingIndex !== -1
-          ? this.savedResults.map((r, i) => (i === existingIndex ? result : r))
-          : [...this.savedResults, result]
-      this.setCurrentResultId(result.id)
-      this.showToast(`Saved “${resultName}”`)
-      return true
+      if (this.event?.id !== eventId) return
+      if (!isEdit) keep()
+      delete this.failed[id]
     },
     openResult(result) {
+      this.toast = null // an Undo would act on the result being closed
       // Work on a copy so unsaved edits don't change the saved result
-      this.currentData = JSON.parse(JSON.stringify(result.data))
       // Show the titles it was saved with; results saved before titles were stored keep the current ones
       if (result.data.Titles) this.settings = { ...this.settings, ...result.data.Titles }
       this.setCurrentResultId(result.id)
-      this.currentView = 'table'
-      this.resultsTableKey += 1
+      this.showData(clone(result.data))
     },
-    loadSavedResult(resultId) {
-      const result = this.savedResults.find((r) => r.id === resultId)
-      if (result) this.openResult(result)
+    loadSavedResult(id) {
+      if (id === this.currentResultId && this.currentData) {
+        this.currentView = 'table'
+        return
+      }
+      this.discardUpload(() => {
+        this.flushSettings()
+        const result = this.savedResults.find((r) => r.id === id)
+        if (result) this.openResult(result)
+      })
     },
     newUpload() {
       this.currentData = null
       this.setCurrentResultId(null)
-      this.currentView = 'table'
     },
-    deleteSavedResult(resultId) {
-      const result = this.savedResults.find((r) => r.id === resultId)
-      this.requestConfirm(
+    deleteSavedResult(id) {
+      const { name } = this.savedResults.find((r) => r.id === id)
+      this.confirm(
         {
-          title: 'Delete result',
-          message: `Delete “${result ? result.name : 'this result'}” for everyone? This can't be undone.`,
-          confirmLabel: 'Delete',
-          danger: true
-        },
-        () => this.performDeleteSavedResult(resultId)
-      )
-    },
-    async performDeleteSavedResult(resultId) {
-      try {
-        await this.call('csro_delete_result', { p_id: resultId })
-      } catch (error) {
-        this.showToast(`Couldn't delete: ${error.message}`, 6000)
-        return
-      }
-      this.savedResults = this.savedResults.filter((r) => r.id !== resultId)
-
-      // If deleting current result, clear the current data
-      if (this.currentResultId === resultId) this.newUpload()
-
-      // Force update of standings view if currently viewing it
-      if (this.currentView === 'standings') {
-        this.resultsTableKey += 1
-      }
-    },
-    viewStandings() {
-      this.currentView = 'standings'
-      this.resultsTableKey += 1
-    },
-    backToTable() {
-      this.currentView = 'table'
-      this.resultsTableKey += 1
-    },
-    globalReset() {
-      this.requestConfirm(
-        {
-          title: 'Reset everything',
-          message:
-            'This permanently deletes every event, with all its results, settings and logos, for every device. The password stays the same. This cannot be undone.',
-          confirmLabel: 'Delete everything',
-          danger: true
+          title: 'Delete result?',
+          message: `This deletes “${name}” for everyone and takes its points out of the standings. It can't be undone.`,
+          confirmLabel: 'Delete result'
         },
         async () => {
           try {
-            await this.call('csro_reset')
-            localStorage.removeItem('CSRO_CURRENT_RESULT_ID')
-            localStorage.removeItem('CSRO_EVENT_ID')
-            window.location.reload()
+            await this.write('csro_delete_result', { p_id: id })
           } catch (error) {
-            this.showToast(`Couldn't reset: ${error.message}`, 6000)
+            this.showToast(`Couldn't delete “${name}”. ${error.message}`)
+            return
           }
+          this.savedResults = this.savedResults.filter((r) => r.id !== id)
+          delete this.failed[id]
+          if (this.currentResultId === id) this.newUpload()
         }
       )
     },
-    requestConfirm(options, onConfirm) {
-      this.confirmDialog = {
-        open: true,
-        title: options.title,
-        message: options.message,
-        confirmLabel: options.confirmLabel || 'Confirm',
-        danger: options.danger || false,
-        onConfirm
+    async saveImage(elementId) {
+      this.capturing = true
+      const name =
+        elementId === 'standingsTable'
+          ? `${this.event.name} standings`
+          : this.currentResult?.name || this.defaultTitle
+      try {
+        await captureElement(elementId, name)
+      } catch (error) {
+        console.error('Error saving the image:', error)
+        this.showToast("Couldn't make the image. Try again.")
       }
-      this.$nextTick(() => {
-        // Focus the dialog (not the destructive button) so Esc works without
-        // making an accidental Enter trigger the dangerous action.
-        const el = this.$refs.confirmCard
-        if (el) el.focus()
-      })
+      this.capturing = false
     },
-    confirmDialogProceed() {
-      const onConfirm = this.confirmDialog.onConfirm
-      this.closeConfirmDialog()
-      if (onConfirm) onConfirm()
+
+    // --- Branding and standings -----------------------------------------------
+    updateSettings(patch) {
+      this.settings = { ...this.settings, ...patch }
+      // Settings change per keystroke; write once typing pauses
+      clearTimeout(this.settingsTimer)
+      this.settingsTimer = setTimeout(this.flushSettings, 800)
     },
-    closeConfirmDialog() {
-      this.confirmDialog = {
-        open: false,
-        title: '',
-        message: '',
-        confirmLabel: 'Confirm',
-        danger: false,
-        onConfirm: null
+    // Writes typed settings now. Runs before anything that changes what's open.
+    flushSettings() {
+      if (!this.settingsTimer) return
+      clearTimeout(this.settingsTimer)
+      this.settingsTimer = null
+      this.updateEvent({ settings: this.settings }, 'the branding')
+      // Titles belong to the open result as well
+      const titles = this.currentResult?.data.Titles || {}
+      if (
+        this.currentData &&
+        (titles.seriesTitle !== this.settings.seriesTitle ||
+          titles.resultsTitle !== this.settings.resultsTitle)
+      ) {
+        this.autoSave()
       }
     },
-    handleSaveChanges() {
-      if (this.$refs.resultsTable) {
-        this.$refs.resultsTable.saveChanges()
-      }
+    saveAdjustments(adjustments) {
+      this.pointAdjustments = adjustments
+      this.updateEvent({ pointAdjustments: adjustments }, 'the points')
     },
-    handleScreenshot() {
-      if (this.currentView === 'table' && this.$refs.resultsTable) {
-        this.$refs.resultsTable.captureScreenshot()
-      } else if (this.currentView === 'standings' && this.$refs.standingsView) {
-        this.$refs.standingsView.captureScreenshot()
-      }
+    saveHidden(hidden) {
+      this.hiddenStandings = hidden
+      this.updateEvent({ hiddenStandings: hidden }, 'the removed rows')
+    },
+
+    // --- Messages -------------------------------------------------------------
+    showToast(message, action = null) {
+      this.toast = { message, action }
+      clearTimeout(this.toastTimer)
+      this.toastTimer = setTimeout(
+        () => (this.toast = null),
+        action || message.length > 40 ? 8000 : 3000
+      )
+    },
+    runToast() {
+      const { run } = this.toast.action
+      this.toast = null
+      run()
+    },
+    confirm(options, onConfirm) {
+      this.confirmDialog = { ...options, onConfirm }
+    },
+    confirmProceed() {
+      const { onConfirm } = this.confirmDialog
+      this.confirmDialog = null
+      onConfirm()
     }
-  },
-  mounted() {
-    this.init()
   }
 }
 </script>

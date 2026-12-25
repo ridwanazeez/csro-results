@@ -1,7 +1,142 @@
-@import './base.css';
+@import 'tailwindcss';
+@plugin '@tailwindcss/forms';
 
-/* Hide arrow for select fields */
-select {
-  background-image: none;
-  padding-right: 12px !important;
+/* Parts of a sheet that only exist in the saved image (the logos). See screenshot.js. */
+@custom-variant exporting (.exporting &);
+
+/* Colours come from the CSRO portal (csro-ui): `daylight` for light, `night-race` for
+   dark. Components use these tokens only, never a hex value or a stock Tailwind colour,
+   so dark mode needs no `dark:` classes. */
+@theme inline {
+  --color-canvas: var(--csro-canvas);
+  --color-panel: var(--csro-panel);
+  --color-raised: var(--csro-raised);
+  --color-rule: var(--csro-rule);
+  --color-ink: var(--csro-ink);
+  --color-muted: var(--csro-muted);
+  --color-band: var(--csro-band);
+  --color-on-band: #ffffff;
+  --color-band-muted: #b4bfcc;
+  --color-flash: #ffc20e;
+  --color-on-flash: #12161c;
+  --color-accent: var(--csro-accent);
+  --color-on-accent: var(--csro-on-accent);
+  --color-fastest: var(--csro-fastest);
+  --color-danger: var(--csro-danger);
+  --color-on-danger: var(--csro-on-danger);
+  --color-warning: var(--csro-warning);
+
+  --font-sans: 'Archivo', system-ui, sans-serif;
+  --radius-chip: 999px;
+  --radius-card: 8px;
+}
+
+@layer base {
+  :root {
+    --csro-canvas: #ffffff;
+    --csro-panel: #ffffff;
+    --csro-raised: #eef1f5;
+    --csro-rule: #d5dbe2;
+    --csro-ink: #12161c;
+    --csro-muted: #535d69;
+    --csro-band: #12161c;
+    --csro-accent: #12161c;
+    --csro-on-accent: #ffc20e;
+    --csro-fastest: #7a2fb8;
+    --csro-danger: #b3261e;
+    --csro-on-danger: #ffffff;
+    --csro-warning: #7a5200;
+    color-scheme: light;
+  }
+
+  :root.dark {
+    --csro-canvas: #1b2230;
+    --csro-panel: #222b3c;
+    --csro-raised: #2a3549;
+    --csro-rule: #3b4961;
+    --csro-ink: #f3f6fa;
+    --csro-muted: #b0bccd;
+    --csro-band: #2d3b57;
+    --csro-accent: #ffc20e;
+    --csro-on-accent: #12161c;
+    --csro-fastest: #dcb4ff;
+    --csro-danger: #ff9a8f;
+    --csro-on-danger: #1a0b08;
+    --csro-warning: #ffc861;
+    color-scheme: dark;
+  }
+
+  body {
+    background-color: var(--csro-canvas);
+    color: var(--csro-ink);
+  }
+
+  button,
+  label[for] {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--csro-accent);
+    outline-offset: 2px;
+  }
+
+  /* The accent is the band colour in light mode, so focus needs another one there */
+  .bg-band :focus-visible {
+    outline-color: #ffffff;
+  }
+}
+
+/* Archivo's wide cut, for headings */
+@utility type-display {
+  font-stretch: 116%;
+  font-weight: 800;
+  letter-spacing: -0.012em;
+  line-height: 1.1;
+  /* html2canvas measures the wide cut but draws the normal one, which spaces letters out */
+  .exporting & {
+    font-stretch: 100%;
+  }
+}
+
+@utility btn {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: var(--radius-chip);
+  padding-inline: 1.25rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: opacity 150ms;
+  &:hover {
+    opacity: 0.85;
+  }
+  &:disabled {
+    opacity: 0.4;
+  }
+}
+
+@utility field {
+  width: 100%;
+  min-height: 2.75rem;
+  border: 1px solid var(--csro-muted);
+  border-radius: var(--radius-card);
+  background-color: var(--csro-canvas);
+  color: var(--csro-ink);
+  &:focus {
+    border-color: var(--csro-accent);
+    --tw-ring-color: var(--csro-accent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition-duration: 0.01ms !important;
+  }
 }
