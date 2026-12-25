@@ -24,7 +24,7 @@ Results are stored in Supabase behind one shared password and grouped into event
 
 ### Deploying (GitHub Pages)
 
-Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_KEY` as repository **variables** (**Settings → Secrets and variables → Actions → Variables**). The deploy workflow passes them to `npm run build`, and stops if either is missing.
+Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_KEY` as repository **secrets** (**Settings → Secrets and variables → Actions → Secrets**). The deploy workflow passes them to `npm run build`, and stops if either is missing.
 
 Supabase pauses free projects after about a week without requests. The **Keep Supabase awake** workflow calls the database three times a week to prevent that. If the app says it can't load results, check the Supabase dashboard and resume the project.
 

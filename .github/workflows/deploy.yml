@@ -38,16 +38,16 @@ jobs:
         run: npm test
 
       - name: Build project
-        # Without the variables the site builds fine but shows "Database not connected"
+        # Without these secrets the site builds fine but shows "Database not connected"
         run: |
           if [ -z "$VITE_SUPABASE_URL" ] || [ -z "$VITE_SUPABASE_KEY" ]; then
-            echo "::error::Set the repository variables VITE_SUPABASE_URL and VITE_SUPABASE_KEY (see README)"
+            echo "::error::Set the repository secrets VITE_SUPABASE_URL and VITE_SUPABASE_KEY (see README)"
             exit 1
           fi
           npm run build
         env:
-          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_KEY: ${{ vars.VITE_SUPABASE_KEY }}
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_KEY: ${{ secrets.VITE_SUPABASE_KEY }}
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5

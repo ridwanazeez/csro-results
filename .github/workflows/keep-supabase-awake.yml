@@ -19,5 +19,5 @@ jobs:
           -X POST "$URL/rest/v1/rpc/csro_status"
           -H "apikey: $KEY" -H "Content-Type: application/json" -d '{}'
         env:
-          URL: ${{ vars.VITE_SUPABASE_URL }}
-          KEY: ${{ vars.VITE_SUPABASE_KEY }}
+          URL: ${{ secrets.VITE_SUPABASE_URL }}
+          KEY: ${{ secrets.VITE_SUPABASE_KEY }}
